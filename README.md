@@ -69,7 +69,9 @@ No existen Testcontainers, Spring Actuator activo ni Apache CXF como dependencia
 
 ### Base de datos Supabase
 
-La base PostgreSQL está alojada remotamente en **Supabase** y ya contiene datos iniciales de prueba. No es necesario instalar PostgreSQL local ni ejecutar scripts DDL manualmente.
+La instancia académica original de **Supabase** fue dada de baja tras la entrega. Para levantar el backend en un entorno nuevo, restaurá mediante `psql` el snapshot completo —[`01_schema.sql`](https://github.com/Lahkpom/e_commerce_db/blob/main/backup_supabase_2026-12/01_schema.sql) y [`02_seed_data.sql`](https://github.com/Lahkpom/e_commerce_db/blob/main/backup_supabase_2026-12/02_seed_data.sql)— ubicado en [`e_commerce_db/backup_supabase_2026-12/`](https://github.com/Lahkpom/e_commerce_db/tree/main/backup_supabase_2026-12), ejecutando primero el esquema y luego los datos.
+
+Después, configurá `SPRING_DATASOURCE_URL` en el `.env` para apuntar a esa base restaurada. La guía y los comandos están en el [README de e_commerce_db](https://github.com/Lahkpom/e_commerce_db/blob/main/README.md).
 
 Hibernate está configurado con `spring.jpa.hibernate.ddl-auto=validate`, por lo que valida el modelo sin crear ni modificar tablas.
 
