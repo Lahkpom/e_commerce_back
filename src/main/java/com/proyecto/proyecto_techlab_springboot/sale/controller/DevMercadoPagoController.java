@@ -11,7 +11,6 @@ import com.proyecto.proyecto_techlab_springboot.sale.service.MercadoPagoWebhookS
 import com.proyecto.proyecto_techlab_springboot.sale.service.SaleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,18 +28,13 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class DevMercadoPagoController {
 
+    private static final String SUCCESS_URL = "http://localhost:5173/checkout/success";
+    private static final String PENDING_URL = "http://localhost:5173/checkout/pending";
+    private static final String FAILURE_URL = "http://localhost:5173/checkout/failure";
+
     private final SaleService saleService;
     private final MockMercadoPagoClient mockMercadoPagoClient;
     private final MercadoPagoWebhookService webhookService;
-
-    @Value("${mercadopago.back-urls.success}")
-    private String successUrl;
-
-    @Value("${mercadopago.back-urls.pending}")
-    private String pendingUrl;
-
-    @Value("${mercadopago.back-urls.failure}")
-    private String failureUrl;
 
     @PostMapping("/simulate")
     public DevMercadoPagoSimulateResponse simulatePayment(
@@ -49,11 +43,10 @@ public class DevMercadoPagoController {
         Sale sale = saleService.getSaleByIdOrElseThrow(request.saleId());
         if (sale.getPaymentMethod() != PaymentMethod.MERCADO_PAGO
                 || sale.getSaleStatus() != SaleStatus.PENDIENTE
-                || (sale.getPaymentStatus() != PaymentStatus.PENDIENTE
-                && sale.getPaymentStatus() != PaymentStatus.RECHAZADO)) {
+                || sale.getPaymentStatus() != PaymentStatus.PENDIENTE) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Solo se pueden simular pagos de Mercado Pago pendientes o rechazados."
+                    "Solo se pueden simular pagos de Mercado Pago para ventas pendientes."
             );
         }
 
@@ -81,9 +74,9 @@ public class DevMercadoPagoController {
 
         Sale updatedSale = saleService.getSaleByIdOrElseThrow(sale.getSaleId());
         String redirectUrl = switch (request.outcome()) {
-            case "approved" -> successUrl;
-            case "pending" -> pendingUrl;
-            case "rejected" -> failureUrl;
+            case "approved" -> SUCCESS_URL;
+            case "pending" -> PENDING_URL;
+            case "rejected" -> FAILURE_URL;
             default -> throw new IllegalStateException("Resultado validado inesperadamente.");
         };
         return new DevMercadoPagoSimulateResponse(

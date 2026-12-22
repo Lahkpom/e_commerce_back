@@ -18,7 +18,7 @@ import com.proyecto.proyecto_techlab_springboot.sale.dto.*;
 import com.proyecto.proyecto_techlab_springboot.sale.dto.SaleCalculationResult;
 import com.proyecto.proyecto_techlab_springboot.sale.mapper.SaleMapper;
 import com.proyecto.proyecto_techlab_springboot.sale.util.SaleInternalNoteFormatter;
-import com.proyecto.proyecto_techlab_springboot.fiscal.config.ArcaProperties;
+import com.proyecto.proyecto_techlab_springboot.fiscal.config.FiscalMockProperties;
 import com.proyecto.proyecto_techlab_springboot.shipping.dto.ShippingQuoteResponse;
 import com.proyecto.proyecto_techlab_springboot.shipping.exception.InvalidShippingDestinationException;
 import com.proyecto.proyecto_techlab_springboot.shipping.service.ShippingService;
@@ -54,6 +54,8 @@ import java.util.*;
 @RequiredArgsConstructor
 public class SaleService {
 
+    private static final String DEFAULT_IMAGE_DATA_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iNDAwIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZWVlIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiM3NzciPlNpbiBpbWFnZW48L3RleHQ+PC9zdmc+";
+
     private final ISaleRepository iSaleRepository;
     private final SaleMapper saleMapper;
 
@@ -63,7 +65,7 @@ public class SaleService {
     private final ImageService imageService;
     private final UserService userService;
     private final ShippingService shippingService;
-    private final ArcaProperties arcaProperties;
+    private final FiscalMockProperties fiscalMockProperties;
 
     private record ResolvedTaxData(TaxIdType type, String number) {}
 
@@ -155,7 +157,7 @@ public class SaleService {
             // Buscar la imagen principal congelada
             String mainImageUrl = primaryImages.getOrDefault(
                     new ImageKey(variant.getProduct().getProductId(), variant.getColor().getColorId()),
-                    "https://via.placeholder.com/300x400?text=Sin+Imagen"
+                    DEFAULT_IMAGE_DATA_URI
             );
 
             // Construir renglón inmutable
@@ -268,10 +270,10 @@ public class SaleService {
             );
 
         // Compras que superan el límite de facturación anónima de ARCA
-        if (saleTotal.compareTo(this.arcaProperties.anonymousInvoiceLimit()) >= 0 && (resolvedType == null || resolvedNumber == null || resolvedNumber.isBlank()))
+        if (saleTotal.compareTo(this.fiscalMockProperties.anonymousInvoiceLimit()) >= 0 && (resolvedType == null || resolvedNumber == null || resolvedNumber.isBlank()))
             throw new MissingTaxIdentificationException(
                     "Por regulaciones fiscales de ARCA, las operaciones que superan los $%s requieren identificación obligatoria (DNI o CUIT)."
-                            .formatted(this.arcaProperties.anonymousInvoiceLimit())
+                            .formatted(this.fiscalMockProperties.anonymousInvoiceLimit())
             );
 
         return new ResolvedTaxData(resolvedType, resolvedNumber);

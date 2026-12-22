@@ -15,10 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MockMercadoPagoClientTest {
 
-    private static final String WEBHOOK_SECRET = "dev-webhook-secret";
-
-    private final MockMercadoPagoClient client =
-            new MockMercadoPagoClient("http://localhost:5173/checkout/mp-sandbox", WEBHOOK_SECRET);
+    private final MockMercadoPagoClient client = new MockMercadoPagoClient();
 
     @Test
     void createPreferenceReturnsFrontendSandboxWithSaleContext() {

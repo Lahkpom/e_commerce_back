@@ -25,5 +25,6 @@ public record FiscalReceiptResponse(
         String              customerName,
         BigDecimal          totalAmount,
         String              qrPayload,
+        String              pdfStoragePath,
         Instant             createdAt
 ) {}

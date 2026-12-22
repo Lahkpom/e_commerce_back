@@ -1,6 +1,5 @@
 package com.proyecto.proyecto_techlab_springboot.common.exception;
 
-import com.proyecto.proyecto_techlab_springboot.sale.exception.MercadoPagoIntegrationException;
 import com.proyecto.proyecto_techlab_springboot.salereturn.exception.InvalidReturnItemException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
@@ -39,18 +38,6 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, response.getStatusCode());
         assertEquals("INVALID_RETURN_ITEM", response.getBody().error());
-    }
-
-    @Test
-    void mercadoPagoErrorsReturnSafeDetail() {
-        ResponseEntity<ErrorResponse> response = handler.handleMercadoPagoIntegration(
-                new MercadoPagoIntegrationException("access_token=secret response={\"private\":\"data\"}"),
-                request()
-        );
-
-        assertEquals(HttpStatus.BAD_GATEWAY, response.getStatusCode());
-        assertFalse(response.getBody().detail().contains("secret"));
-        assertFalse(response.getBody().detail().contains("private"));
     }
 
     private HttpServletRequest request() {

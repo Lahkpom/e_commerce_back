@@ -3,8 +3,6 @@ package com.proyecto.proyecto_techlab_springboot.common.exception;
 import com.proyecto.proyecto_techlab_springboot.auth.exception.AccountLockedException;
 import com.proyecto.proyecto_techlab_springboot.auth.exception.EmailNotVerifiedException;
 import com.proyecto.proyecto_techlab_springboot.auth.exception.ExpiredPasswordException;
-import com.proyecto.proyecto_techlab_springboot.fiscal.exception.ArcaBusinessRejectionException;
-import com.proyecto.proyecto_techlab_springboot.fiscal.exception.ArcaUnavailableException;
 import com.proyecto.proyecto_techlab_springboot.fiscal.exception.InvalidFiscalOperationException;
 import com.proyecto.proyecto_techlab_springboot.image.exception.StorageOperationException;
 import com.proyecto.proyecto_techlab_springboot.product.exception.InvalidProductCatalogSortException;
@@ -338,17 +336,6 @@ public class GlobalExceptionHandler {
         );
     }
 
-    // Maneja 422: Rechazo formal de datos fiscales por parte de ARCA (WSFE)
-    @ExceptionHandler(ArcaBusinessRejectionException.class)
-    public ResponseEntity<ErrorResponse> handleArcaBusinessRejection(ArcaBusinessRejectionException ex, HttpServletRequest request) {
-        return buildResponse(
-                HttpStatus.UNPROCESSABLE_CONTENT,
-                "ARCA_BUSINESS_REJECTION",
-                ex.getMessage(),
-                request
-        );
-    }
-
     // Maneja 422: Subtotal inválido o no positivo en el cálculo de totales de venta
     @ExceptionHandler(InvalidSaleAmountException.class)
     public ResponseEntity<ErrorResponse> handleInvalidSaleAmount(InvalidSaleAmountException ex, HttpServletRequest request) {
@@ -455,35 +442,6 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_GATEWAY,
                 "STORAGE_SERVICE_ERROR",
                 "No fue posible procesar el archivo en el servicio de almacenamiento.",
-                request
-        );
-    }
-
-    // Maneja 502: El gateway upstream falló
-    @ExceptionHandler(MercadoPagoIntegrationException.class)
-    public ResponseEntity<ErrorResponse> handleMercadoPagoIntegration(MercadoPagoIntegrationException ex, HttpServletRequest request) {
-        log.error(
-                "Fallo de integración con Mercado Pago: método={} ruta={} tipoExcepcion={}",
-                request.getMethod(),
-                request.getRequestURI(),
-                ex.getClass().getSimpleName()
-        );
-        return buildResponse(
-                HttpStatus.BAD_GATEWAY, 
-                "MERCADO_PAGO_INTEGRATION_ERROR",
-                "No fue posible completar la operación con Mercado Pago.",
-                request
-        );
-    }
-
-    // Maneja 502: Caída o indisponibilidad de los servidores de ARCA (WSAA / WSFE)
-    @ExceptionHandler(ArcaUnavailableException.class)
-    public ResponseEntity<ErrorResponse> handleArcaUnavailable(ArcaUnavailableException ex, HttpServletRequest request) {
-        log.error("Fallo de comunicación con ARCA: {}", ex.getMessage());
-        return buildResponse(
-                HttpStatus.BAD_GATEWAY,
-                "ARCA_SERVICE_UNAVAILABLE",
-                "El servicio de facturación electrónica (ARCA) no se encuentra disponible temporalmente.",
                 request
         );
     }

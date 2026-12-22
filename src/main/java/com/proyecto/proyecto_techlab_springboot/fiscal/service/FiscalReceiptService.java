@@ -2,14 +2,13 @@ package com.proyecto.proyecto_techlab_springboot.fiscal.service;
 
 import tools.jackson.databind.ObjectMapper;
 import com.proyecto.proyecto_techlab_springboot.fiscal.client.IWsfeSoapClient;
-import com.proyecto.proyecto_techlab_springboot.fiscal.config.ArcaProperties;
-import com.proyecto.proyecto_techlab_springboot.fiscal.exception.ArcaBusinessRejectionException;
-import com.proyecto.proyecto_techlab_springboot.fiscal.exception.ArcaUnavailableException;
+import com.proyecto.proyecto_techlab_springboot.fiscal.config.FiscalMockProperties;
 import com.proyecto.proyecto_techlab_springboot.fiscal.exception.FiscalReceiptAlreadyExistsException;
 import com.proyecto.proyecto_techlab_springboot.fiscal.exception.InvalidFiscalOperationException;
 import com.proyecto.proyecto_techlab_springboot.fiscal.model.FiscalReceipt;
 import com.proyecto.proyecto_techlab_springboot.fiscal.model.FiscalReceiptType;
 import com.proyecto.proyecto_techlab_springboot.fiscal.repository.IFiscalReceiptRepository;
+import com.proyecto.proyecto_techlab_springboot.image.storage.R2StorageService;
 import com.proyecto.proyecto_techlab_springboot.sale.model.PaymentStatus;
 import com.proyecto.proyecto_techlab_springboot.sale.model.Sale;
 import com.proyecto.proyecto_techlab_springboot.sale.service.SaleService;
@@ -37,7 +36,7 @@ import java.util.UUID;
  * Este servicio gestiona las transacciones, la lógica de negocio y la persistencia inmutable:
  *     - emitInvoiceForSale(UUID saleId, UUID operatorId): Emite la Factura C para una orden abonada.
  *     - emitCreditNoteForReturn(UUID returnId, UUID operatorId): Emite la Nota de Crédito C para una devolución aprobada, buscando y asociando la Factura C original.
- *     - Generador de QR oficial (RG 4291/2018): Arma el JSON base64 normado por ARCA para generar la URL oficial del código QR fiscal.
+ *     - Generador de payload QR mock para comprobantes de demostración.
  */
 @Slf4j
 @Service
@@ -51,22 +50,20 @@ public class FiscalReceiptService {
     private final UserService       userService;
     private final IWsfeSoapClient   wsfeSoapClient;
     private final ObjectMapper      objectMapper;
-    private final ArcaProperties    arcaProperties;
+    private final FiscalMockProperties fiscalMockProperties;
+    private final FiscalReceiptPdfGenerator pdfGenerator;
+    private final R2StorageService storageService;
 
     /**
      * Disparo seguro para flujos transaccionales de cobro (Mercado Pago / personal administrativo).
-     * Garantiza que NINGUNA caída o rechazo de ARCA aborte el cobro de la orden.
+     * Registra los errores del flujo fiscal mock sin revertir el cobro ya confirmado.
      */
     @Transactional
     public void tryEmitInvoiceSafely(UUID saleId, UUID operatorId) {
         try {
             this.emitInvoiceForSale(saleId, operatorId);
-        } catch (ArcaBusinessRejectionException ex) {
-            log.error("[RECHAZO FISCAL]: Venta ID {} rechazada por ARCA. Detalle: {}", saleId, ex.getMessage());
-        } catch (ArcaUnavailableException ex) {
-            log.warn("[ARCA NO DISPONIBLE]: Servidor de ARCA inaccesible al cobrar Venta ID {}. La orden queda para reintento por Scheduler.", saleId);
-        } catch (Exception ex) {
-            log.warn("[ALERTA FISCAL]: Error inesperado al emitir Factura C para Venta ID {}: {}", saleId, ex.getMessage());
+        } catch (RuntimeException ex) {
+            log.error("No se pudo emitir el comprobante mock para la venta {}.", saleId, ex);
         }
     }
 
@@ -76,27 +73,12 @@ public class FiscalReceiptService {
         this.tryEmitInvoiceSafely(saleId, operatorId);
     }
 
-    /**
-     * Disparo específico para el Scheduler de reintentos.
-     * Relanza ArcaUnavailableException para que el bucle del scheduler se detenga de inmediato.
-     */
-    @Transactional
-    public void retryInvoiceFromScheduler(UUID saleId) {
-        try {
-            this.emitInvoiceForSale(saleId, null);
-        } catch (ArcaBusinessRejectionException ex) {
-            log.error("[SCHEDULER - RECHAZO FISCAL]: Venta ID {} rechazada por ARCA. Se excluye de futuros reintentos. Detalle: {}", saleId, ex.getMessage());
-        }
-        // Si lanza ArcaUnavailableException, NO se atrapa acá:
-        // sube directamente al catch(ArcaUnavailableException) del Scheduler para ejecutar el break.
-    }
-
     @Transactional
     public FiscalReceipt retryRejectedInvoiceForSale(UUID saleId, UUID operatorId) {
         Sale sale = this.saleService.getSaleByIdOrElseThrow(saleId);
         if (!sale.isFiscalRejection()) {
             throw new InvalidFiscalOperationException(
-                    "Solo se puede reintentar manualmente una factura rechazada por ARCA por datos inválidos; las pendientes por indisponibilidad del servicio son procesadas automáticamente por el scheduler."
+                    "Solo se pueden reintentar manualmente las facturas marcadas como rechazadas."
             );
         }
         sale.setFiscalRejection(false);
@@ -126,36 +108,29 @@ public class FiscalReceiptService {
         String docNumber  = resolveDocNumber(sale, docType);
 
         // Determinar número correlativo
-        long   nextNumber = resolveNextNumber(arcaProperties.puntoVenta(), FiscalReceiptType.FACTURA_C);
+        long   nextNumber = resolveNextNumber(fiscalMockProperties.pointOfSale(), FiscalReceiptType.FACTURA_C);
 
-        IWsfeSoapClient.CaeAuthorizationResult arcaResult;
-        try {
-            // Solicitar CAE a ARCA
-            arcaResult = this.wsfeSoapClient.authorizeReceipt(
-                    arcaProperties.puntoVenta(),
-                    FiscalReceiptType.FACTURA_C,
-                    nextNumber,
-                    today,
-                    docType,
-                    docNumber,
-                    sale.getSaleTotal(),
-                    null
-            );
-        } catch (ArcaBusinessRejectionException ex) {
-            this.saleService.markSaleAsFiscalRejected(saleId, ex.getMessage());
-            throw ex;
-        }
+        IWsfeSoapClient.CaeAuthorizationResult mockResult = this.wsfeSoapClient.authorizeReceipt(
+                fiscalMockProperties.pointOfSale(),
+                FiscalReceiptType.FACTURA_C,
+                nextNumber,
+                today,
+                docType,
+                docNumber,
+                sale.getSaleTotal(),
+                null
+        );
 
-        // Armar QR oficial de ARCA
+        // Armar el payload QR de demostración.
         String qrPayload = generateQrPayload(
                 today,
-                arcaProperties.puntoVenta(),
+                fiscalMockProperties.pointOfSale(),
                 FiscalReceiptType.FACTURA_C.getAfipCode(),
-                arcaResult.getReceiptNumber(),
+                mockResult.getReceiptNumber(),
                 sale.getSaleTotal(),
                 docType,
                 docNumber,
-                arcaResult.getCae()
+                mockResult.getCae()
         );
 
         // Persistir comprobante inmutable
@@ -163,10 +138,10 @@ public class FiscalReceiptService {
                 .sale(sale)
                 .receiptType(FiscalReceiptType.FACTURA_C)
                 .afipCbteTipo(FiscalReceiptType.FACTURA_C.getAfipCode())
-                .pointOfSale(arcaProperties.puntoVenta())
-                .receiptNumber(arcaResult.getReceiptNumber())
-                .cae(arcaResult.getCae())
-                .caeDueDate(arcaResult.getCaeDueDate())
+                .pointOfSale(fiscalMockProperties.pointOfSale())
+                .receiptNumber(mockResult.getReceiptNumber())
+                .cae(mockResult.getCae())
+                .caeDueDate(mockResult.getCaeDueDate())
                 .issueDate(today)
                 .docType(docType)
                 .docNumber(docNumber)
@@ -177,9 +152,9 @@ public class FiscalReceiptService {
                 .createdBy(operator)
                 .build();
 
-        FiscalReceipt saved = this.iFiscalReceiptRepository.save(receipt);
+        FiscalReceipt saved = saveWithPdf(receipt);
         log.info("Factura C emitida exitosamente: saleId={}, puntoVenta={}, comprobanteNro={}",
-                saleId, arcaProperties.puntoVenta(), saved.getReceiptNumber());
+                saleId, fiscalMockProperties.pointOfSale(), saved.getReceiptNumber());
         return saved;
     }
 
@@ -213,13 +188,13 @@ public class FiscalReceiptService {
 
         Sale sale = saleReturn.getSale();
 
-        // Recuperar la Factura C original para asociarla ante ARCA
+        // Recuperar la Factura C original para asociarla a la Nota de Crédito mock.
         FiscalReceipt originalInvoice = this.iFiscalReceiptRepository
                 .findFirstBySale_SaleIdAndReceiptType(
                         sale.getSaleId(), FiscalReceiptType.FACTURA_C
                 )
                 .orElseThrow(() -> new InvalidFiscalOperationException(
-                        "No se encontró la Factura C original para la venta %s. No se puede asociar la Nota de Crédito en ARCA.".formatted(sale.getSaleId())
+                        "No se encontró la Factura C original para la venta %s. No se puede asociar la Nota de Crédito mock.".formatted(sale.getSaleId())
                 ));
 
         Users     operator   = getOperator(operatorId);
@@ -228,7 +203,7 @@ public class FiscalReceiptService {
         // Resolver receptor y número
         int       docType    = originalInvoice.getDocType();
         String    docNumber  = originalInvoice.getDocNumber();
-        long      nextNumber = resolveNextNumber(arcaProperties.puntoVenta(), FiscalReceiptType.NOTA_CREDITO_C);
+        long      nextNumber = resolveNextNumber(fiscalMockProperties.pointOfSale(), FiscalReceiptType.NOTA_CREDITO_C);
 
         IWsfeSoapClient.AssociatedReceiptInfo associatedReceipt = IWsfeSoapClient.AssociatedReceiptInfo.builder()
                 .receiptType(originalInvoice.getAfipCbteTipo())
@@ -236,9 +211,9 @@ public class FiscalReceiptService {
                 .receiptNumber(originalInvoice.getReceiptNumber())
                 .build();
 
-        // Solicitar CAE a ARCA
-        IWsfeSoapClient.CaeAuthorizationResult arcaResult = this.wsfeSoapClient.authorizeReceipt(
-                arcaProperties.puntoVenta(),
+        // Solicitar CAE simulado.
+        IWsfeSoapClient.CaeAuthorizationResult mockResult = this.wsfeSoapClient.authorizeReceipt(
+                fiscalMockProperties.pointOfSale(),
                 FiscalReceiptType.NOTA_CREDITO_C,
                 nextNumber,
                 today,
@@ -248,16 +223,16 @@ public class FiscalReceiptService {
                 associatedReceipt
         );
 
-        // Armar QR oficial
+        // Armar el payload QR de demostración.
         String qrPayload = generateQrPayload(
                 today,
-                arcaProperties.puntoVenta(),
+                fiscalMockProperties.pointOfSale(),
                 FiscalReceiptType.NOTA_CREDITO_C.getAfipCode(),
-                arcaResult.getReceiptNumber(),
+                mockResult.getReceiptNumber(),
                 saleReturn.getRefundAmount(),
                 docType,
                 docNumber,
-                arcaResult.getCae()
+                mockResult.getCae()
         );
 
         // Persistir Nota de Crédito inmutable
@@ -266,10 +241,10 @@ public class FiscalReceiptService {
                 .saleReturn(saleReturn)
                 .receiptType(FiscalReceiptType.NOTA_CREDITO_C)
                 .afipCbteTipo(FiscalReceiptType.NOTA_CREDITO_C.getAfipCode())
-                .pointOfSale(arcaProperties.puntoVenta())
-                .receiptNumber(arcaResult.getReceiptNumber())
-                .cae(arcaResult.getCae())
-                .caeDueDate(arcaResult.getCaeDueDate())
+                .pointOfSale(fiscalMockProperties.pointOfSale())
+                .receiptNumber(mockResult.getReceiptNumber())
+                .cae(mockResult.getCae())
+                .caeDueDate(mockResult.getCaeDueDate())
                 .issueDate(today)
                 .docType(docType)
                 .docNumber(docNumber)
@@ -280,10 +255,34 @@ public class FiscalReceiptService {
                 .createdBy(operator)
                 .build();
 
-        FiscalReceipt saved = this.iFiscalReceiptRepository.save(creditNote);
+        FiscalReceipt saved = saveWithPdf(creditNote);
         log.info("Nota de Crédito C emitida exitosamente: saleId={}, puntoVenta={}, comprobanteNro={}",
-                sale.getSaleId(), arcaProperties.puntoVenta(), saved.getReceiptNumber());
+                sale.getSaleId(), fiscalMockProperties.pointOfSale(), saved.getReceiptNumber());
         return saved;
+    }
+
+    private FiscalReceipt saveWithPdf(FiscalReceipt receipt) {
+        String storagePath = buildPdfStoragePath(receipt);
+        byte[] pdf = this.pdfGenerator.generate(receipt);
+        this.storageService.uploadPrivateObject(storagePath, pdf, "application/pdf");
+        receipt.setPdfStoragePath(storagePath);
+        return this.iFiscalReceiptRepository.save(receipt);
+    }
+
+    private String buildPdfStoragePath(FiscalReceipt receipt) {
+        boolean invoice = receipt.getReceiptType() == FiscalReceiptType.FACTURA_C;
+        String directory = invoice ? "invoices" : "credit_notes";
+        String prefix = invoice ? "FC" : "NCC";
+        LocalDate issueDate = receipt.getIssueDate();
+        return "%s/%d/%02d/%s-%05d-%08d-%s.pdf".formatted(
+                directory,
+                issueDate.getYear(),
+                issueDate.getMonthValue(),
+                prefix,
+                receipt.getPointOfSale(),
+                receipt.getReceiptNumber(),
+                receipt.getSale().getSaleId()
+        );
     }
 
     private int resolveDocType(Sale sale) {
@@ -319,7 +318,7 @@ public class FiscalReceiptService {
             Map<String, Object> qrData = Map.ofEntries(
                     Map.entry("ver"       , 1),
                     Map.entry("fecha"     , date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))),
-                    Map.entry("cuit"      , Long.parseLong(arcaProperties.cuit().replaceAll("[^0-9]", ""))),
+                    Map.entry("cuit"      , Long.parseLong(fiscalMockProperties.cuit().replaceAll("[^0-9]", ""))),
                     Map.entry("ptoVta"    , pos),
                     Map.entry("tipoCmp"   , cbteTipo),
                     Map.entry("nroCmp"    , nro),
@@ -334,7 +333,7 @@ public class FiscalReceiptService {
 
             String json    = objectMapper.writeValueAsString(qrData);
             String encoded = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
-            return "https://www.afip.gob.ar/fe/qr/?p=%s".formatted(encoded);
+            return "mock://fiscal-receipt/?p=%s".formatted(encoded);
         } catch (Exception ex) {
             log.warn("No se pudo armar el payload QR para comprobante #{}: {}", nro, ex.getMessage());
             return "";

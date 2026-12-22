@@ -26,6 +26,7 @@ public class FiscalReceiptMapper {
                 .customerName(receipt.getCustomerName())
                 .totalAmount(receipt.getTotalAmount())
                 .qrPayload(receipt.getQrPayload())
+                .pdfStoragePath(receipt.getPdfStoragePath())
                 .createdAt(receipt.getCreatedAt())
                 .build();
     }

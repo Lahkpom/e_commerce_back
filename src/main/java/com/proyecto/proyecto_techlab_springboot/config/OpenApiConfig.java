@@ -42,7 +42,6 @@ public class OpenApiConfig {
             new PublicRoute(RequestMethod.GET, "/sales/track/**"),
             new PublicRoute(RequestMethod.POST, "/returns/guest/**"),
             new PublicRoute(RequestMethod.GET, "/returns/track/**"),
-            new PublicRoute(RequestMethod.POST, "/payments/mercadopago/webhook"),
             new PublicRoute(RequestMethod.POST, "/dev/**")
     );
 

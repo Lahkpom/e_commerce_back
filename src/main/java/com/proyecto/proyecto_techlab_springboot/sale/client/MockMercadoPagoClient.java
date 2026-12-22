@@ -5,7 +5,6 @@ import com.proyecto.proyecto_techlab_springboot.sale.exception.InvalidWebhookSig
 import com.proyecto.proyecto_techlab_springboot.sale.exception.PaymentNotFoundException;
 import com.proyecto.proyecto_techlab_springboot.sale.model.Sale;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -30,25 +29,18 @@ import java.util.concurrent.atomic.AtomicLong;
 @Profile("dev")
 public class MockMercadoPagoClient implements IMercadoPagoClient {
 
-    private final String sandboxUrl;
-    private final String webhookSecret;
+    private static final String SANDBOX_URL = "http://localhost:5173/checkout/mp-sandbox";
+    private static final String WEBHOOK_SECRET = "demo-only-webhook-secret";
+
     private final ConcurrentMap<Long, SimulatedPaymentData> simulatedPayments = new ConcurrentHashMap<>();
     private final AtomicLong paymentIdSequence = new AtomicLong(System.currentTimeMillis());
-
-    public MockMercadoPagoClient(
-            @Value("${mercadopago.sandbox-url}") String sandboxUrl,
-            @Value("${mercadopago.webhook-secret}") String webhookSecret
-    ) {
-        this.sandboxUrl = sandboxUrl;
-        this.webhookSecret = webhookSecret;
-    }
 
     public record SimulatedPaymentData(UUID saleId, String status, BigDecimal amount) {}
 
     @Override
     public MercadoPagoPreferenceResult createPreference(Sale sale) {
         String mockPrefId = "MOCK-PREF-%s".formatted(UUID.randomUUID());
-        String mockInitUrl = UriComponentsBuilder.fromUriString(sandboxUrl)
+        String mockInitUrl = UriComponentsBuilder.fromUriString(SANDBOX_URL)
                 .queryParam("saleId", sale.getSaleId())
                 .queryParam("preferenceId", mockPrefId)
                 .queryParam("amount", sale.getSaleTotal().toPlainString())
@@ -74,7 +66,7 @@ public class MockMercadoPagoClient implements IMercadoPagoClient {
         try {
             String manifest = "id:%s;request-id:;ts:%s;".formatted(dataId, timestamp);
             Mac hmac = Mac.getInstance("HmacSHA256");
-            hmac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            hmac.init(new SecretKeySpec(WEBHOOK_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
 
             byte[] hash = hmac.doFinal(manifest.getBytes(StandardCharsets.UTF_8));
             StringBuilder hexString = new StringBuilder();
@@ -128,7 +120,7 @@ public class MockMercadoPagoClient implements IMercadoPagoClient {
 
             String manifest = "id:%s;request-id:;ts:%s;".formatted(dataId, timestamp);
             Mac hmac = Mac.getInstance("HmacSHA256");
-            hmac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            hmac.init(new SecretKeySpec(WEBHOOK_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             byte[] hash = hmac.doFinal(manifest.getBytes(StandardCharsets.UTF_8));
             StringBuilder expectedSignature = new StringBuilder();
             for (byte value : hash) {

@@ -80,9 +80,12 @@ public class FiscalReceipt {
     @Column(name = "net_amount", precision = 12, scale = 2, nullable = false, updatable = false)
     private BigDecimal netAmount;
 
-    // Cadena/URL para código QR oficial de ARCA
+    // Payload QR de demostración.
     @Column(name = "qr_payload", columnDefinition = "TEXT", nullable = false, updatable = false)
     private String qrPayload;
+
+    @Column(name = "pdf_storage_path", length = 500)
+    private String pdfStoragePath;
 
     @Builder.Default
     @Column(name = "created_at", nullable = false, updatable = false)

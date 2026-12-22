@@ -65,7 +65,6 @@ public class SecurityConfig {
                                 "/api/cart/sync",
                                 "/api/sales/checkout",
                                 "/api/webhooks/**",
-                                "/api/payments/mercadopago/webhook",
                                 "/api/returns/guest/**"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET,

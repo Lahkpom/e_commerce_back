@@ -1,6 +1,6 @@
 # Proyecto TechLab — API REST Spring Boot
 
-API REST de e-commerce y gestión integral para catálogo con variantes, carrito, checkout multicanal, Mercado Pago, envíos por zona, facturación electrónica ARCA y posventa/devoluciones.
+API REST de e-commerce y gestión integral para catálogo con variantes, carrito, checkout, simulación de pagos, envíos por zona, comprobantes fiscales mock y posventa/devoluciones.
 
 ## Arquitectura y decisión de empaquetado
 
@@ -20,13 +20,13 @@ Cliente REST / React
   Service
         |
         v
-Domain Service -> Mapper -> Client
+Domain Service -> Mapper -> Client mock
         |                         |
         v                         v
-   Repository --------> Mercado Pago / ARCA / Storage
+   Repository --------> Mocks de pago/facturación / Cloudflare R2
         |
         v
-Supabase PostgreSQL
+PostgreSQL
 ```
 
 ## Repositorios relacionados
@@ -52,9 +52,7 @@ Supabase PostgreSQL
 | PostgreSQL JDBC | artifact `org.postgresql:postgresql`, versión heredada del BOM |
 | Lombok | versión heredada del BOM Spring Boot |
 | JJWT | 0.12.6: `jjwt-api`, `jjwt-impl`, `jjwt-jackson` |
-| Mercado Pago Java SDK | 3.7.0 |
-| BouncyCastle | 1.78.1: `bcprov-jdk18on`, `bcpkix-jdk18on` |
-| ARCA / SOAP | Cliente nativo `java.net.http.HttpClient` y XML DOM; no Apache CXF |
+| AWS SDK for Java v2 | Módulo `s3`; almacenamiento S3-compatible en Cloudflare R2 |
 
 No existen Testcontainers, Spring Actuator activo ni Apache CXF como dependencias del POM.
 
@@ -79,25 +77,22 @@ Hibernate está configurado con `spring.jpa.hibernate.ddl-auto=validate`, por lo
 
 Al clonar el proyecto, ubique el archivo `.env` en la raíz de `e_commerce_back`. Puede obtenerse junto a la entrega o tomarse `.env.example` como referencia.
 
-El perfil activo por defecto es `dev`. En ese perfil existen clientes simulados:
+El único perfil de ejecución es `dev`. Los clientes mock se usan siempre:
 
 - `MockMercadoPagoClient` para pagos.
-- `MockWsaaTokenService` y `MockWsfeSoapService` para autenticación y facturación ARCA.
+- `MockWsaaTokenService` y `MockWsfeSoapService` para comprobantes fiscales de demostración.
 
-Por lo tanto, el perfil `dev` permite probar pagos y facturación sin certificados reales ni credenciales productivas ARCA.
+No se realizan llamadas a Mercado Pago ni ARCA. Los PDFs fiscales de demostración se guardan en el bucket privado de R2.
 
 Variables declaradas por `application.properties`:
 
 | Grupo | Variables |
 |---|---|
-| Base de datos | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_JPA_SHOW_SQL`, `SPRING_JPA_FORMAT_SQL` |
+| Base de datos | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` |
 | JWT | `SPRING_SECRET_SHA256_KEY`, `SPRING_JWT_EXPIRATION`, `SPRING_INITIAL_USER_PASSWORD` |
-| CORS | `CORS_ALLOWED_ORIGINS` |
-| Documentación API | `SPRINGDOC_SWAGGER_UI_ENABLED`, `SPRINGDOC_API_DOCS_ENABLED` (usar `false` en producción) |
-| Supabase Storage | `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_STORAGE_BUCKET` |
-| Mercado Pago | `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `MP_NOTIFICATION_URL`, `MP_BACK_URL_SUCCESS`, `MP_BACK_URL_FAILURE`, `MP_BACK_URL_PENDING`, `MP_SANDBOX_URL` |
-| Ventas vencidas | `SALES_EXPIRATION_CRON`, `SALES_EXPIRATION_ZONE`, `SALES_EXPIRATION_TTL_HOURS`, `SALES_EXPIRATION_CASH_TTL_HOURS` |
-| ARCA | `ARCA_CUIT`, `ARCA_PUNTO_VENTA`, `ARCA_CERT_PATH`, `ARCA_KEY_PATH`, `ARCA_WSAA_URL`, `ARCA_WSFE_URL`, `ARCA_ANONYMOUS_INVOICE_LIMIT`, `ARCA_RETRY_CRON`, `ARCA_RETRY_ZONE` |
+| Documentación API | `SPRINGDOC_SWAGGER_UI_ENABLED`, `SPRINGDOC_API_DOCS_ENABLED` |
+| Cloudflare R2 | `R2_ENDPOINT`, `R2_REGION`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_BUCKET`, `R2_PRIVATE_BUCKET`, `R2_PUBLIC_BASE_URL` |
+| Factura mock | `FISCAL_MOCK_CUIT`, `FISCAL_MOCK_POINT_OF_SALE`, `FISCAL_MOCK_ANONYMOUS_INVOICE_LIMIT` |
 
 El proyecto no declara `spring.config.import` en `application.properties` ni incluye una dependencia dotenv explícita en el POM. Por ello, las variables deben exportarse al proceso de la terminal o cargarse mediante el plugin/configuración EnvFile de su IDE antes de ejecutar.
 
@@ -243,7 +238,6 @@ Públicos:
 - `GET /api/shipping/**`
 - `POST /api/cart/sync`
 - `POST /api/sales/checkout`
-- `POST /api/payments/mercadopago/webhook`
 - `POST /api/returns/guest/**`
 - `GET /api/sales/track/**`
 - `GET /api/returns/track/**`
@@ -332,7 +326,7 @@ El enum `PaymentMethod` contiene:
 - `TRANSFERENCIA`
 - `EFECTIVO`
 
-Mercado Pago genera `mpPreferenceId` y `mpInitPoint`. En `dev`, `POST /api/dev/payments/mercadopago/simulate` acepta `approved`, `pending` o `rejected`.
+El cliente mock genera `mpPreferenceId` y `mpInitPoint` locales. `POST /api/dev/payments/mercadopago/simulate` acepta `approved`, `pending` o `rejected` únicamente para una venta de Mercado Pago cuyo pago y estado de venta estén pendientes.
 
 Transferencia y efectivo quedan sujetos a conciliación operativa. Las ventas con envío/preparación que no sean efectivo requieren pago aprobado.
 
@@ -384,15 +378,15 @@ APROBADA, RECHAZADA, CANCELADA -> terminal
 
 El administrador inspecciona por ítem mediante `/inspect`, decide `restockApproved`, procesa reembolso y registra conciliación.
 
-### Facturación ARCA
+### Comprobantes fiscales mock
 
-Tipos fiscales reales:
+Tipos fiscales simulados:
 
 - `FACTURA_C` — código AFIP `11`.
 - `NOTA_DEBITO_C` — código AFIP `12`.
 - `NOTA_CREDITO_C` — código AFIP `13`.
 
-La aplicación usa WSAA/WSFE mediante HTTP SOAP nativo y BouncyCastle. En perfil `dev` se usan los mocks fiscales.
+La aplicación genera CAE y números de comprobante mock sin certificados, claves privadas ni llamadas a ARCA. Cada comprobante genera un PDF de demostración y lo carga al bucket privado de Cloudflare R2; `FiscalReceiptResponse` expone su `pdfStoragePath`.
 
 ## Catálogo de endpoints
 
@@ -501,8 +495,7 @@ Todas las rutas requieren agregar `/api` al prefijo anotado por el controlador.
 | PATCH | `/api/admin/sales/{saleId}/payment-status` | `OPERATOR`/`ADMIN` | `PaymentStatusUpdateRequest` | `SaleResponse`, 200 |
 | PATCH | `/api/admin/sales/{saleId}/internal-notes` | `OPERATOR`/`ADMIN` | `SaleInternalNoteRequest` | `SaleResponse`, 200 |
 | PATCH | `/api/admin/sales/{saleId}/fiscal-data` | `OPERATOR`/`ADMIN` | `SaleFiscalDataUpdateRequest` | `SaleResponse`, 200 |
-| POST | `/api/payments/mercadopago/webhook` | Público | `x-signature`, `topic`, `id`, body opcional | vacío, 200 |
-| POST | `/api/dev/payments/mercadopago/simulate` | Público, perfil dev | `DevMercadoPagoSimulateRequest` | `DevMercadoPagoSimulateResponse`, 200 |
+| POST | `/api/dev/payments/mercadopago/simulate` | Público, venta pendiente requerida | `DevMercadoPagoSimulateRequest` | `DevMercadoPagoSimulateResponse`, 200 |
 
 ### Devoluciones
 
@@ -520,7 +513,7 @@ Todas las rutas requieren agregar `/api` al prefijo anotado por el controlador.
 | POST | `/api/admin/returns/{returnId}/inspect` | `OPERATOR`/`ADMIN` | `SaleReturnInspectionRequest` | `SaleReturnResponse`, 200 |
 | POST | `/api/admin/returns/{returnId}/process-refund` | `OPERATOR`/`ADMIN` | `SaleReturnRefundRequest` opcional | `SaleReturnResponse`, 200 |
 
-### Facturación ARCA
+### Comprobantes fiscales mock
 
 | Método | Ruta | Acceso | Request/params | Respuesta |
 |---|---|---|---|---|
@@ -685,7 +678,7 @@ Todas las excepciones controladas devuelven:
 | `ReturnItemQuantityExceededException` | 400 | `RETURN_QUANTITY_EXCEEDED` | Devolución supera cantidad entregada |
 | `MissingTaxIdentificationException` | 400 | `TAX_IDENTIFICATION_REQUIRED` | Faltan datos fiscales obligatorios |
 | `InvalidCredentialsException` | 401 | `UNAUTHORIZED` | Login/sesión/refresh inválido o expirado |
-| `InvalidWebhookSignatureException` | 401 | `INVALID_WEBHOOK_SIGNATURE` | Firma Mercado Pago inválida |
+| `InvalidWebhookSignatureException` | 401 | `INVALID_WEBHOOK_SIGNATURE` | Firma del pago simulado inválida |
 | `EmailNotVerifiedException` | 403 | `EMAIL_NOT_VERIFIED` | Cuenta pendiente de verificación |
 | `ExpiredPasswordException` | 403 | `PASSWORD_EXPIRED` | Contraseña vencida |
 | `AccessDeniedException` | 403 | `UNAUTHORIZED` | Permiso denegado |
@@ -703,7 +696,6 @@ Todas las excepciones controladas devuelven:
 | `ReturnWindowExpiredException` | 422 | `RETURN_WINDOW_EXPIRED` | Devolución fuera de 10 días |
 | `InvalidFiscalOperationException` | 422 | `INVALID_FISCAL_OPERATION` | Precondición fiscal inválida |
 | `InvalidUserDataException` | 422 | `INVALID_USER_DATA` | Datos de usuario inválidos |
-| `ArcaBusinessRejectionException` | 422 | `ARCA_BUSINESS_REJECTION` | Rechazo de negocio WSFE |
 | `InvalidSaleAmountException` | 422 | `INVALID_SALE_AMOUNT` | Total/subtotal inválido |
 | `InvalidReturnRefundException` | 422 | `INVALID_RETURN_REFUND` | Reembolso inconsistente |
 | `InvalidReturnInspectionException` | 422 | `INVALID_RETURN_INSPECTION` | Peritaje inconsistente |
@@ -713,9 +705,7 @@ Todas las excepciones controladas devuelven:
 | `AccountLockedException` | 423 | `ACCOUNT_LOCKED` | Cuenta bloqueada por fuerza bruta |
 | `InvalidCatalogDataException` | 500 | `INVALID_CATALOG_DATA` | Datos inválidos al construir catálogo |
 | Otra `Exception` | 500 | `INTERNAL_SERVER_ERROR` | Error no controlado |
-| `StorageOperationException` | 502 | `STORAGE_SERVICE_ERROR` | Supabase Storage no disponible |
-| `MercadoPagoIntegrationException` | 502 | `MERCADO_PAGO_INTEGRATION_ERROR` | Mercado Pago no disponible |
-| `ArcaUnavailableException` | 502 | `ARCA_SERVICE_UNAVAILABLE` | WSAA/WSFE no disponible |
+| `StorageOperationException` | 502 | `STORAGE_SERVICE_ERROR` | Cloudflare R2 no disponible |
 
 No existe manejador específico HTTP 503 ni código `503`.
 
@@ -730,6 +720,6 @@ Excepciones personalizadas por módulo:
 - Image: `ImageCollectionNotAvailableException`, `ImageNotFoundException`, `StorageOperationException`.
 - Cart: `CartItemNotFoundException`.
 - Shipping: `InvalidShippingDestinationException`, `ShippingZoneNotFoundException`.
-- Sale: `EmptySaleItemsException`, `InvalidSaleAmountException`, `InvalidSaleStatusTransitionException`, `InvalidShippingPaymentCombinationException`, `InvalidWebhookSignatureException`, `MercadoPagoIntegrationException`, `MinimumWholesalerQuantityException`, `MissingTaxIdentificationException`, `PaymentAmountMismatchException`, `PaymentNotFoundException`, `SaleNotFoundException`.
+- Sale: `EmptySaleItemsException`, `InvalidSaleAmountException`, `InvalidSaleStatusTransitionException`, `InvalidShippingPaymentCombinationException`, `InvalidWebhookSignatureException`, `MinimumWholesalerQuantityException`, `MissingTaxIdentificationException`, `PaymentAmountMismatchException`, `PaymentNotFoundException`, `SaleNotFoundException`.
 - Sale Return: `ActiveReturnAlreadyExistsException`, `InvalidReturnInspectionException`, `InvalidReturnItemException`, `InvalidReturnRefundException`, `InvalidReturnStatusTransitionException`, `ReturnItemQuantityExceededException`, `ReturnWindowExpiredException`, `SaleNotEligibleForReturnException`, `SaleReturnNotFoundException`.
-- Fiscal: `ArcaBusinessRejectionException`, `ArcaUnavailableException`, `FiscalReceiptAlreadyExistsException`, `FiscalReceiptNotFoundException`, `InvalidFiscalOperationException`.
+- Fiscal: `FiscalReceiptAlreadyExistsException`, `FiscalReceiptNotFoundException`, `InvalidFiscalOperationException`.
