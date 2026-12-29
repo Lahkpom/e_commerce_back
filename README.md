@@ -60,7 +60,7 @@ No existen Testcontainers, Spring Actuator activo ni Apache CXF como dependencia
 
 ### Prerrequisitos
 
-- JDK 21 instalado y configurado como `JAVA_HOME`.
+- JDK 25 instalado y configurado como `JAVA_HOME`.
 - Git.
 - Conexión a internet.
 - IDE IntelliJ IDEA o VS Code.
@@ -72,6 +72,7 @@ La instancia académica original de **Supabase** fue dada de baja tras la entreg
 Después, configurá `SPRING_DATASOURCE_URL` en el `.env` para apuntar a esa base restaurada. La guía y los comandos están en el [README de e_commerce_db](https://github.com/Lahkpom/e_commerce_db/blob/main/README.md).
 
 Hibernate está configurado con `spring.jpa.hibernate.ddl-auto=validate`, por lo que valida el modelo sin crear ni modificar tablas.
+Las PKs de dominio (`Users`, `Product`, `Sale`, `SaleReturn` y `FiscalReceipt`) se generan como UUIDv7; las sesiones y los tokens de tracking conservan UUIDv4.
 
 ### Archivo `.env`
 
@@ -137,7 +138,7 @@ cd e_commerce_back
 ### IntelliJ IDEA
 
 1. Abra el `pom.xml` como proyecto Maven.
-2. Configure Project SDK = Java 21.
+2. Configure Project SDK = Java 25.
 3. Habilite **Annotation Processing** para Lombok.
 4. Configure las variables del `.env` mediante variables de entorno o el plugin EnvFile.
 5. Ejecute `ProyectoTechlabSpringbootApplication`.

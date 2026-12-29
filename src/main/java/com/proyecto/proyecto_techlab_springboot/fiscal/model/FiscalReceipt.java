@@ -6,6 +6,7 @@ import com.proyecto.proyecto_techlab_springboot.user.model.Users;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcType;
+import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
 
 import java.math.BigDecimal;
@@ -28,7 +29,7 @@ import java.util.UUID;
 public class FiscalReceipt {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
+    @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     @Column(name = "fiscal_receipt_id", updatable = false, nullable = false)
     private UUID fiscalReceiptId;
 
