@@ -10,11 +10,11 @@
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
 
-    <groupId>com.proyecto</groupId>
-    <artifactId>proyecto_techlab_springboot</artifactId>
+    <groupId>com.blackanvil.ecommerce</groupId>
+    <artifactId>e-commerce-back</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>proyecto_techlab_springboot</name>
-    <description>proyecto_techlab_springboot</description>
+    <name>e-commerce-back</name>
+    <description>API REST de e-commerce Demo/Portfolio con Spring Boot 4 y Java 25</description>
     <url/>
 
     <licenses>

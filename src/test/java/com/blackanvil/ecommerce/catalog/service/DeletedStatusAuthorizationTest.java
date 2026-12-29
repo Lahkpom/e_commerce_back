@@ -1,0 +1,71 @@
+package com.blackanvil.ecommerce.catalog.service;
+
+import com.blackanvil.ecommerce.auth.security.AuthenticatedUserPrincipal;
+import com.blackanvil.ecommerce.color.repository.IColorRepository;
+import com.blackanvil.ecommerce.color.mapper.ColorMapper;
+import com.blackanvil.ecommerce.color.service.ColorService;
+import com.blackanvil.ecommerce.common.dto.StatusUpdateRequest;
+import com.blackanvil.ecommerce.common.exception.AccessDeniedException;
+import com.blackanvil.ecommerce.common.model.RowStatus;
+import com.blackanvil.ecommerce.product.repository.IProductRepository;
+import com.blackanvil.ecommerce.product.mapper.ProductMapper;
+import com.blackanvil.ecommerce.product.service.ProductService;
+import com.blackanvil.ecommerce.user.model.UserRole;
+import com.blackanvil.ecommerce.variant.repository.IVariantRepository;
+import com.blackanvil.ecommerce.variant.mapper.VariantMapper;
+import com.blackanvil.ecommerce.variant.service.VariantService;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+class DeletedStatusAuthorizationTest {
+
+    private final AuthenticatedUserPrincipal operator =
+            new AuthenticatedUserPrincipal(UUID.randomUUID(), "operator@example.com", UserRole.OPERATOR);
+    private final StatusUpdateRequest deleteRequest = new StatusUpdateRequest(RowStatus.DELETED);
+
+    @Test
+    void operatorCannotDeleteColors() {
+        IColorRepository repository = mock(IColorRepository.class);
+        ColorService service = new ColorService(repository, new ColorMapper());
+
+        assertThrows(AccessDeniedException.class, () -> service.updateColorStatus(1L, deleteRequest, operator));
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void operatorCannotDeleteProductsOrPublishEvents() {
+        IProductRepository repository = mock(IProductRepository.class);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        ProductService service = new ProductService(
+                repository,
+                eventPublisher,
+                new ProductMapper(mock(tools.jackson.databind.ObjectMapper.class))
+        );
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.updateProductStatus(UUID.randomUUID(), deleteRequest, operator)
+        );
+        verifyNoInteractions(repository, eventPublisher);
+    }
+
+    @Test
+    void operatorCannotDeleteVariants() {
+        IVariantRepository repository = mock(IVariantRepository.class);
+        VariantService service = new VariantService(
+                repository,
+                mock(ProductService.class),
+                mock(ColorService.class),
+                new VariantMapper(mock(tools.jackson.databind.ObjectMapper.class))
+        );
+
+        assertThrows(AccessDeniedException.class, () -> service.updateVariantStatus(1L, deleteRequest, operator));
+        verifyNoInteractions(repository);
+    }
+}

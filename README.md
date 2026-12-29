@@ -1,4 +1,4 @@
-# Proyecto TechLab — API REST Spring Boot
+# E-commerce Back — API REST Spring Boot
 
 API REST de e-commerce y gestión integral para catálogo con variantes, carrito, checkout, simulación de pagos, envíos por zona, comprobantes fiscales mock y posventa/devoluciones.
 
@@ -141,7 +141,7 @@ cd e_commerce_back
 2. Configure Project SDK = Java 25.
 3. Habilite **Annotation Processing** para Lombok.
 4. Configure las variables del `.env` mediante variables de entorno o el plugin EnvFile.
-5. Ejecute `ProyectoTechlabSpringbootApplication`.
+5. Ejecute `ECommerceBackApplication`.
 
 ### Visual Studio Code
 
